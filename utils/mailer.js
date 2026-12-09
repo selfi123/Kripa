@@ -24,9 +24,8 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL_NOTIFY |
 
 // Send via Resend API (HTTPS bypasses Render SMTP block)
 async function sendViaResend(to, subject, html) {
-    // Use the domain if verified on Resend, or a fallback. 
-    // Resend will reject @gmail.com, so we use @kripav.in
-    const fromStr = `KRIPA Pickles <orders@kripav.in>`;
+    // Use the domain if verified on Resend, or a fallback.
+    const fromStr = process.env.RESEND_FROM || `KRIPA Pickles <orders@kripav.in>`;
     
     const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -99,7 +98,7 @@ async function sendOrderConfirmation(order) {
                 <p style="margin:0;color:#E8E0D0;line-height:1.7;">${addr.name}<br/>${addr.line1}${addr.line2 ? ', ' + addr.line2 : ''}<br/>${addr.city}, ${addr.state} – ${addr.pincode}</p>
             </div>
             <div style="margin-top:24px;text-align:center;">
-                <a href="${process.env.APP_URL || 'https://kripav.in'}/api/orders/${order.id}/invoice" style="display:inline-block;background:#C9A96E;color:#0A0A0A;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;letter-spacing:1px;font-size:13px;">Download Invoice</a>
+                <a href="${process.env.APP_URL || 'https://kripashop.in'}/api/orders/${order.id}/invoice" style="display:inline-block;background:#C9A96E;color:#0A0A0A;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;letter-spacing:1px;font-size:13px;">Download Invoice</a>
             </div>
             <p style="margin:28px 0 0;font-size:12px;color:#666;text-align:center;">We'll ship your order within 2–5 business days.<br/>Crafted with ♥ in India</p>
         </div>
@@ -169,8 +168,8 @@ async function sendAdminOrderAlert(order) {
             </div>
 
             <div style="margin-top:32px;text-align:center;">
-                <a href="${process.env.APP_URL || 'https://kripav.in'}/api/orders/${order.id}/invoice" style="display:inline-block;background:#C9A96E;color:#0A0A0A;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;margin-right:8px;">Download Invoice</a>
-                <a href="${process.env.APP_URL || 'https://kripav.in'}/admin" style="display:inline-block;background:#111;color:#C9A96E;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;">View in Admin</a>
+                <a href="${process.env.APP_URL || 'https://kripashop.in'}/api/orders/${order.id}/invoice" style="display:inline-block;background:#C9A96E;color:#0A0A0A;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;margin-right:8px;">Download Invoice</a>
+                <a href="${process.env.APP_URL || 'https://kripashop.in'}/admin" style="display:inline-block;background:#111;color:#C9A96E;padding:12px 24px;text-decoration:none;border-radius:4px;font-weight:bold;">View in Admin</a>
             </div>
         </div>
     </div>`;
@@ -211,7 +210,7 @@ async function sendAdminBulkAlert(inquiry) {
             ${itemsHtml}
             <p><strong>Notes:</strong> ${inquiry.notes || 'None'}</p>
             <div style="margin-top:20px;">
-                <a href="${process.env.APP_URL || 'https://kripapickles.onrender.com'}/admin" style="display:inline-block;background:#1F5135;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold;">Open Admin Portal</a>
+                <a href="${process.env.APP_URL || 'https://kripashop.in'}/admin" style="display:inline-block;background:#1F5135;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold;">Open Admin Portal</a>
             </div>
         </div>
     </div>`;

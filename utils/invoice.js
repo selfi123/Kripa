@@ -13,8 +13,8 @@ function generateInvoicePdf(order, res) {
        
     doc.fillColor('#888888')
        .fontSize(10)
-       .text('Official Kripa Store', { align: 'center' })
-       .text('Email: hello@kripav.in', { align: 'center' })
+       .text('Official KRIPA Pickles Store — kripashop.in', { align: 'center' })
+       .text(`Support: ${process.env.ADMIN_EMAIL_NOTIFY || 'undeadeyes12@gmail.com'}`, { align: 'center' })
        .moveDown();
        
     doc.fillColor('#333333')

@@ -23,7 +23,7 @@ services:
       - key: ADMIN_PASSWORD
         value: kripa2024
       - key: APP_URL
-        sync: false   # Your Render app URL e.g. https://kripapickles.onrender.com
+        sync: false   # Your custom domain e.g. https://kripashop.in
 
 databases:
   - name: kripa-db

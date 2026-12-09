@@ -166,11 +166,14 @@ router.post('/create', express.json(), async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Order create error:', err.message);
-        if (err.message?.includes('key_id') || err.message?.includes('key_secret')) {
+        const rzpDesc = err?.error?.description;
+        const errMsg = rzpDesc || err?.message || 'Failed to create order';
+        console.error('Order create error:', errMsg, err?.error || '');
+        if (errMsg.includes('key_id') || errMsg.includes('key_secret')) {
             return res.status(500).json({ error: 'Razorpay not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.' });
         }
-        res.status(500).json({ error: err.message });
+        const status = (err?.statusCode >= 400 && err?.statusCode < 600) ? err.statusCode : 500;
+        res.status(status).json({ error: rzpDesc ? `Payment gateway error: ${rzpDesc}` : errMsg });
     }
 });
 
