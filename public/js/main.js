@@ -23,6 +23,46 @@ function saveCart() {
   updateCartUI();
 }
 
+async function syncCartPrices() {
+  cart = JSON.parse(localStorage.getItem('kripa_cart') || '[]');
+  if (!cart.length) return { updated: false, changedItems: [] };
+  try {
+    const res = await fetch('/api/products?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return { updated: false, changedItems: [] };
+    const products = await res.json();
+    const map = new Map(products.map(p => [String(p.id), p]));
+
+    let updated = false;
+    const changedItems = [];
+    for (const item of cart) {
+      const p = map.get(String(item.id));
+      if (!p) continue;
+      let livePrice = (p.is_on_sale && p.sale_price) ? parseFloat(p.sale_price) : parseFloat(p.price);
+      const wd = (item.selectedSize && p.weight_prices) ? p.weight_prices[item.selectedSize] : undefined;
+      if (wd !== undefined) {
+        if (typeof wd === 'number') {
+          livePrice = parseFloat(wd);
+        } else if (typeof wd === 'object' && wd !== null) {
+          livePrice = parseFloat((wd.is_on_sale && wd.sale_price) ? wd.sale_price : wd.price);
+        }
+      }
+      if (Number.isFinite(livePrice) && parseFloat(item.price) !== livePrice) {
+        changedItems.push({ name: p.name, oldPrice: parseFloat(item.price), newPrice: livePrice });
+        item.price = livePrice;
+        updated = true;
+      }
+      if (p.name && item.name !== p.name) { item.name = p.name; updated = true; }
+      if (p.category && item.category !== p.category) { item.category = p.category; updated = true; }
+      if (p.thumb && item.thumb !== p.thumb) { item.thumb = p.thumb; updated = true; }
+    }
+    if (updated) saveCart();
+    return { updated, changedItems };
+  } catch (e) {
+    return { updated: false, changedItems: [] };
+  }
+}
+window.syncCartPrices = syncCartPrices;
+
 function addToCart(product) {
   const existing = cart.find(i =>
     String(i.id) === String(product.id) &&
@@ -135,6 +175,7 @@ function openCart() {
   document.getElementById('cart-drawer')?.classList.add('open');
   document.getElementById('cart-overlay')?.classList.add('open');
   document.body.style.overflow = 'hidden';
+  syncCartPrices();
 }
 function closeCart() {
   document.getElementById('cart-drawer')?.classList.remove('open');
@@ -425,6 +466,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupNav();
   setupMobileMenu();
   updateCartUI();
+  syncCartPrices();
   setupPushNotifications();
 });
 

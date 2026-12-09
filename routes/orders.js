@@ -69,7 +69,7 @@ router.post('/create', express.json(), async (req, res) => {
         if (!ids.length) return res.status(400).json({ error: 'Invalid items in cart' });
 
         const { rows: dbProducts } = await pool.query(
-            `SELECT id::text, price, weight_prices FROM products WHERE id = ANY($1::uuid[])`, [ids]
+            `SELECT id::text, price, is_on_sale, sale_price, weight_prices FROM products WHERE id = ANY($1::uuid[])`, [ids]
         );
         const priceMap = Object.fromEntries(dbProducts.map(p => [p.id, p]));
 
@@ -83,7 +83,9 @@ router.post('/create', express.json(), async (req, res) => {
         let subtotal = 0;
         const validatedItems = items.map(item => {
             const dbProduct = priceMap[item.id];
-            let dbPrice = parseFloat(dbProduct.price);
+            let dbPrice = (dbProduct.is_on_sale && dbProduct.sale_price)
+                ? parseFloat(dbProduct.sale_price)
+                : parseFloat(dbProduct.price);
             let weightData = (item.selectedSize && dbProduct.weight_prices) ? dbProduct.weight_prices[item.selectedSize] : undefined;
             if (weightData !== undefined) {
                 if (typeof weightData === 'number') {

@@ -419,14 +419,31 @@
         </div>
     </div>
 
+    <div class="toast-container" id="toast-container"></div>
     <script src="/js/i18n.js?v=4.2"></script>
-    <script src="/js/main.js?v=4.2"></script>
+    <script src="/js/main.js?v=4.3"></script>
     <script>
         const KERALA_BASE = 70;
         const NATIONAL_BASE = 120;
         const EXTRA_ITEM_RATE = 10;
         let cartItems = [];
         let _appliedCoupon = null;
+
+        async function refreshCheckoutPrices(notifyUser = true) {
+            if (typeof window.syncCartPrices !== 'function') return false;
+            const syncRes = await window.syncCartPrices();
+            cartItems = loadCart();
+            if (syncRes.changedItems && syncRes.changedItems.length) {
+                renderSummary();
+                if (_appliedCoupon?.code) await applyCoupon();
+                if (notifyUser && typeof showToast === 'function') {
+                    const names = syncRes.changedItems.map(c => `${c.name} (₹${c.oldPrice} → ₹${c.newPrice})`).join(', ');
+                    showToast('Price updated: ' + names, 5000);
+                }
+                return syncRes;
+            }
+            return syncRes;
+        }
 
         document.addEventListener('DOMContentLoaded', async () => {
             const { user } = await fetch('/auth/me').then(r => r.json()).catch(() => ({ user: null }));
@@ -441,8 +458,10 @@
                 return;
             }
             renderSummary();
+            await refreshCheckoutPrices(true);
             prefillUser();
             document.getElementById('f-state').addEventListener('change', recalcSummary);
+            window.addEventListener('focus', () => refreshCheckoutPrices(true));
             window.addEventListener('kripa:langchange', () => {
                 if (cartItems.length) renderSummary();
             });
@@ -569,6 +588,21 @@
             btn.disabled = true; btnLabel.textContent = 'Creating order…';
 
             try {
+                if (typeof window.syncCartPrices === 'function') {
+                    const syncRes = await window.syncCartPrices();
+                    if (syncRes.changedItems && syncRes.changedItems.length) {
+                        cartItems = loadCart();
+                        renderSummary();
+                        if (_appliedCoupon?.code) {
+                            await applyCoupon();
+                        }
+                        const names = syncRes.changedItems.map(c => `${c.name}: ₹${c.oldPrice} → ₹${c.newPrice}`).join('\n');
+                        alert('Product price was updated by the store:\n\n' + names + '\n\nYour order total has been refreshed. Click Pay Securely again to confirm.');
+                        btn.disabled = false;
+                        btnLabel.textContent = payText();
+                        return;
+                    }
+                }
                 const res = await fetch('/api/orders/create', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
