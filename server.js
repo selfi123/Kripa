@@ -153,6 +153,11 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'API endpoint not fo
 app.get('/checkout', (req, res) => res.sendFile(path.join(__dirname, 'public', 'checkout.html')));
 app.get('/order-success', (req, res) => res.sendFile(path.join(__dirname, 'public', 'order-success.html')));
 app.get('/orders', (req, res) => res.sendFile(path.join(__dirname, 'public', 'orders.html')));
+app.get('/privacy-policy', (req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy-policy.html')));
+app.get('/terms', (req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
+app.get('/refund-policy', (req, res) => res.sendFile(path.join(__dirname, 'public', 'refund-policy.html')));
+app.get('/shipping-policy', (req, res) => res.sendFile(path.join(__dirname, 'public', 'shipping-policy.html')));
+app.get('/contact', (req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
 
 // ── Sitemap.xml ───────────────────────────────────────────────────────────────
 app.get('/sitemap.xml', async (req, res) => {
@@ -165,6 +170,11 @@ app.get('/sitemap.xml', async (req, res) => {
         const today = new Date().toISOString().slice(0, 10);
         const urls = [
             `<url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+            `<url><loc>${base}/contact</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
+            `<url><loc>${base}/shipping-policy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+            `<url><loc>${base}/refund-policy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+            `<url><loc>${base}/privacy-policy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+            `<url><loc>${base}/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
             ...cats.map(c => `<url><loc>${base}/category.html?c=${encodeURIComponent(c.name)}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
             ...products.map(p => `<url><loc>${base}/product.html?id=${p.id}</loc><lastmod>${(p.updated_at || new Date()).toISOString().slice(0, 10)}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`)
         ];
