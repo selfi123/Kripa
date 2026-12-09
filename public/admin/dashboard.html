@@ -1896,9 +1896,11 @@
                 const now = new Date();
                 tbody.innerHTML = rows.map(c => {
                     const isExpired = c.expires_at && new Date(c.expires_at) <= now;
-                    const discountLabel = c.discount_type === 'percent'
-                        ? `${parseFloat(c.discount_value)}% OFF`
-                        : `₹${parseFloat(c.discount_value).toLocaleString('en-IN')} OFF`;
+                    const discountLabel = c.discount_type === 'free_shipping'
+                        ? '🚚 Free Delivery'
+                        : c.discount_type === 'percent'
+                            ? `${parseFloat(c.discount_value)}% OFF`
+                            : `₹${parseFloat(c.discount_value).toLocaleString('en-IN')} OFF`;
                     const minLabel = parseFloat(c.min_order || 0) > 0
                         ? `₹${parseFloat(c.min_order).toLocaleString('en-IN')}`
                         : 'No minimum';
@@ -1932,8 +1934,23 @@
             }
         }
 
+        function onCouponTypeChange() {
+            const type = document.getElementById('cp-type').value;
+            const valInput = document.getElementById('cp-value');
+            if (type === 'free_shipping') {
+                valInput.value = '0';
+                valInput.disabled = true;
+                valInput.placeholder = '₹0 Delivery';
+            } else {
+                valInput.disabled = false;
+                if (valInput.value === '0') valInput.value = '';
+                valInput.placeholder = type === 'percent' ? 'e.g. 10' : 'e.g. 50';
+            }
+        }
+
         function openAddCouponModal() {
             document.getElementById('coupon-form')?.reset();
+            onCouponTypeChange();
             document.getElementById('coupon-modal').classList.add('open');
         }
 
@@ -1944,13 +1961,13 @@
         async function submitCoupon() {
             const code = (document.getElementById('cp-code').value || '').trim().toUpperCase();
             const discount_type = document.getElementById('cp-type').value;
-            const discount_value = document.getElementById('cp-value').value;
+            const discount_value = discount_type === 'free_shipping' ? 0 : document.getElementById('cp-value').value;
             const min_order = document.getElementById('cp-min-order').value || 0;
             const max_uses = document.getElementById('cp-max-uses').value;
             const expDate = document.getElementById('cp-expires').value;
             const expires_at = expDate ? `${expDate}T23:59:59+05:30` : null;
 
-            if (!code || !discount_value) {
+            if (!code || (discount_type !== 'free_shipping' && !discount_value)) {
                 alert('Please enter a coupon code and discount value.');
                 return;
             }
@@ -2018,9 +2035,10 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label>Discount Type *</label>
-                        <select id="cp-type">
+                        <select id="cp-type" onchange="onCouponTypeChange()">
                             <option value="percent">Percentage (%)</option>
                             <option value="fixed">Flat Amount (₹)</option>
+                            <option value="free_shipping">Free Delivery (₹0 Shipping)</option>
                         </select>
                     </div>
                     <div class="form-group">

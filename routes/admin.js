@@ -389,9 +389,10 @@ router.post('/coupons', auth, express.json(), async (req, res) => {
             return res.status(400).json({ error: 'Coupon code must be 2–50 letters, numbers, - or _' });
         }
 
-        const discountType = req.body.discount_type === 'fixed' ? 'fixed' : 'percent';
-        const discountValue = parseFloat(req.body.discount_value);
-        if (!Number.isFinite(discountValue) || discountValue <= 0) {
+        const allowedTypes = ['percent', 'fixed', 'free_shipping'];
+        const discountType = allowedTypes.includes(req.body.discount_type) ? req.body.discount_type : 'percent';
+        let discountValue = discountType === 'free_shipping' ? 0 : parseFloat(req.body.discount_value);
+        if (discountType !== 'free_shipping' && (!Number.isFinite(discountValue) || discountValue <= 0)) {
             return res.status(400).json({ error: 'Discount value must be greater than 0' });
         }
         if (discountType === 'percent' && discountValue > 100) {

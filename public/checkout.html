@@ -479,13 +479,20 @@
 
         function recalcSummary() {
             const subtotal = cartItems.reduce((s, i) => s + parseFloat(i.price) * (i.qty || 1), 0);
-            const delivery = getDeliveryCharge();
-            const discount = _appliedCoupon ? _appliedCoupon.discount : 0;
-            const total = Math.max(0, subtotal + (delivery || 0) - discount);
+            const rawDelivery = getDeliveryCharge();
+            const isFreeShip = Boolean(_appliedCoupon?.freeShipping);
+            const delivery = rawDelivery === null ? null : (isFreeShip ? 0 : rawDelivery);
+            const discount = _appliedCoupon ? (_appliedCoupon.discount || 0) : 0;
+            const total = Math.max(0, subtotal - discount) + (delivery || 0);
 
             document.getElementById('sum-subtotal').textContent = '₹' + subtotal.toLocaleString('en-IN');
             const deliveryEl = document.getElementById('sum-delivery');
-            if (delivery === null) {
+            if (isFreeShip) {
+                deliveryEl.innerHTML = rawDelivery !== null
+                    ? `<span style="text-decoration:line-through;color:var(--text-subtle);margin-right:6px;">₹${rawDelivery.toLocaleString('en-IN')}</span><span style="color:var(--leaf);font-weight:700;">FREE</span>`
+                    : `<span style="color:var(--leaf);font-weight:700;">FREE</span>`;
+                deliveryEl.style.fontStyle = 'normal';
+            } else if (delivery === null) {
                 deliveryEl.textContent = typeof t === 'function' ? t('co_select_state') : 'Select state';
                 deliveryEl.style.color = 'var(--text-subtle)';
                 deliveryEl.style.fontStyle = 'italic';
@@ -498,7 +505,9 @@
 
             if (_appliedCoupon) {
                 document.getElementById('discount-row').style.display = 'flex';
-                document.getElementById('sum-discount').textContent = '-₹' + discount.toLocaleString('en-IN');
+                document.getElementById('sum-discount').textContent = isFreeShip
+                    ? 'FREE Delivery'
+                    : ('-₹' + discount.toLocaleString('en-IN'));
             } else {
                 document.getElementById('discount-row').style.display = 'none';
             }

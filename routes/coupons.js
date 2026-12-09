@@ -27,19 +27,26 @@ router.post('/apply', express.json(), async (req, res) => {
             return res.status(400).json({ error: `Minimum order of ₹${coupon.min_order} required` });
 
         let discount = 0;
-        if (coupon.discount_type === 'percent') {
+        let description = '';
+        const freeShipping = coupon.discount_type === 'free_shipping';
+        if (freeShipping) {
+            discount = 0;
+            description = 'Free Delivery';
+        } else if (coupon.discount_type === 'percent') {
             discount = Math.round((parseFloat(subtotal) * parseFloat(coupon.discount_value)) / 100);
+            description = `${coupon.discount_value}% off`;
         } else {
             discount = Math.min(parseFloat(coupon.discount_value), parseFloat(subtotal));
+            description = `₹${discount} off`;
         }
 
         res.json({
             discount,
+            discountType: coupon.discount_type,
+            freeShipping,
             couponId: coupon.id,
             code: coupon.code,
-            description: coupon.discount_type === 'percent'
-                ? `${coupon.discount_value}% off`
-                : `₹${discount} off`
+            description
         });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });

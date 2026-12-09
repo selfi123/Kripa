@@ -99,6 +99,7 @@ router.post('/create', express.json(), async (req, res) => {
 
         // Server-side Coupon validation & discount calculation
         let discountAmount = 0;
+        let freeShipping = false;
         let appliedCoupon = null;
         if (couponCode || couponId) {
             const couponQuery = couponId
@@ -109,7 +110,10 @@ router.post('/create', express.json(), async (req, res) => {
                 const c = couponRows[0];
                 if (subtotal >= parseFloat(c.min_order || 0)) {
                     appliedCoupon = c;
-                    if (c.discount_type === 'percent') {
+                    if (c.discount_type === 'free_shipping') {
+                        freeShipping = true;
+                        discountAmount = 0;
+                    } else if (c.discount_type === 'percent') {
                         discountAmount = Math.round((subtotal * parseFloat(c.discount_value)) / 100);
                     } else {
                         discountAmount = Math.min(parseFloat(c.discount_value), subtotal);
@@ -122,7 +126,7 @@ router.post('/create', express.json(), async (req, res) => {
         const totalItems    = validatedItems.reduce((s, i) => s + i.qty, 0);
         const isKerala      = (address?.state || '').trim() === 'Kerala';
         const baseCharge    = isKerala ? KERALA_BASE : NATIONAL_BASE;
-        const deliveryCharge = baseCharge + Math.max(0, totalItems - 1) * EXTRA_ITEM_RATE;
+        const deliveryCharge = freeShipping ? 0 : (baseCharge + Math.max(0, totalItems - 1) * EXTRA_ITEM_RATE);
         const total = Math.max(0, subtotal - discountAmount) + deliveryCharge;
         const totalPaise = Math.round(total * 100); // Razorpay uses paise
 
