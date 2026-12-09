@@ -30,7 +30,7 @@
 </head>
 
 <body>
-    <div class="login-card">
+    <div class="login-card" id="login-card" style="opacity:0;transition:opacity 0.15s;">
         <span class="login-logo">KRIPA <span style="font-size:16px;color:var(--kasavu);">കൃപ</span></span>
         <span class="login-sub">Kitchen Admin Portal</span>
 
@@ -50,27 +50,46 @@
     </div>
 
     <script>
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('error') === 'not_admin') {
-            const b = document.getElementById('error-banner');
-            b.style.display = 'block';
-            b.textContent = 'Your Google account is not authorized as admin. Check ADMIN_EMAILS in your environment variables.';
-        } else if (params.get('error') === 'auth_failed') {
-            const b = document.getElementById('error-banner');
-            b.style.display = 'block';
-            b.textContent = 'Google sign-in failed or the login link expired. Please click Sign in with Google again.';
-        }
-        if (params.get('auth') === 'google') {
-            fetch('/auth/admin-token').then(r => r.json()).then(({ token }) => {
-                if (token) {
-                    sessionStorage.setItem('kripa_admin_token', token);
-                    window.location.replace('/admin/dashboard.html');
+        (async function initAdminLogin() {
+            const params = new URLSearchParams(window.location.search);
+            const card = document.getElementById('login-card');
+            const err = params.get('error');
+
+            if (err === 'not_admin') {
+                const b = document.getElementById('error-banner');
+                b.style.display = 'block';
+                b.textContent = 'Your Google account is not authorized as admin. Check ADMIN_EMAILS in your environment variables.';
+                card.style.opacity = '1';
+                return;
+            }
+            if (err === 'auth_failed') {
+                const b = document.getElementById('error-banner');
+                b.style.display = 'block';
+                b.textContent = 'Google sign-in failed or the login link expired. Please click Sign in with Google again.';
+                card.style.opacity = '1';
+                return;
+            }
+
+            // Always try reusing an existing authenticated admin Google session
+            try {
+                const res = await fetch('/auth/admin-token', { credentials: 'same-origin' });
+                if (res.ok) {
+                    const { token } = await res.json();
+                    if (token) {
+                        sessionStorage.setItem('kripa_admin_token', token);
+                        window.location.replace('/admin/dashboard.html');
+                        return;
+                    }
                 }
-            }).catch(() => { });
-        }
-        if (sessionStorage.getItem('kripa_admin_token')) {
-            window.location.href = '/admin/dashboard.html';
-        }
+            } catch (e) { }
+
+            if (sessionStorage.getItem('kripa_admin_token')) {
+                window.location.replace('/admin/dashboard.html');
+                return;
+            }
+
+            card.style.opacity = '1';
+        })();
     </script>
 </body>
 

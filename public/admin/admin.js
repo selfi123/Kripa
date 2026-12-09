@@ -44,7 +44,11 @@ async function apiFetch(url, opts = {}) {
         ...opts,
         headers: { 'x-admin-token': getToken(), 'Content-Type': 'application/json', ...(opts.headers || {}) }
     });
-    if (res.status === 401) { window.location.replace('/admin/'); return null; }
+    if (res.status === 401) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        window.location.replace('/admin/');
+        return null;
+    }
     return res;
 }
 

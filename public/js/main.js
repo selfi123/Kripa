@@ -294,7 +294,7 @@ function renderUserSlot() {
     userSlot.style.cssText = 'display:flex;align-items:center;gap:8px;';
     userSlot.innerHTML = `
       ${currentUser.isAdmin ? `
-        <a href="/admin" class="nav-admin-btn">
+        <a href="/admin/dashboard.html" class="nav-admin-btn">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 2l3.5 8L21 5l-2 11H5z"/></svg>
           ${_t('nav_admin')}
         </a>` : ''}
@@ -317,7 +317,7 @@ function renderUserSlot() {
         </div>
         <div style="display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;">
           <button class="push-subscribe-btn btn btn-outline" onclick="subscribeToPush()">${_t('nav_enable_alerts')}</button>
-          ${currentUser.isAdmin ? `<a href="/admin" class="btn btn-kasavu">${_t('nav_admin_dash')}</a>` : ''}
+          ${currentUser.isAdmin ? `<a href="/admin/dashboard.html" class="btn btn-kasavu">${_t('nav_admin_dash')}</a>` : ''}
           <a href="/orders" class="btn btn-gold">${_t('nav_my_orders')}</a>
           <a href="/auth/logout" style="font-size:14px;color:var(--spice);font-weight:600;margin-top:6px;">${_t('nav_signout')}</a>
         </div>
