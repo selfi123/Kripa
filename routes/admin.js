@@ -369,6 +369,82 @@ router.get('/users', auth, async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ══════════════════════════════════════════════════════════════════════════════
+// COUPONS
+// ══════════════════════════════════════════════════════════════════════════════
+router.get('/coupons', auth, async (req, res) => {
+    try {
+        const { rows } = await pool.query(
+            `SELECT id, code, discount_type, discount_value, min_order, max_uses, uses_count, active, expires_at, created_at
+             FROM coupons ORDER BY id DESC`
+        );
+        res.json(rows);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.post('/coupons', auth, express.json(), async (req, res) => {
+    try {
+        const rawCode = String(req.body.code || '').trim().toUpperCase();
+        if (!/^[A-Z0-9_-]{2,50}$/.test(rawCode)) {
+            return res.status(400).json({ error: 'Coupon code must be 2–50 letters, numbers, - or _' });
+        }
+
+        const discountType = req.body.discount_type === 'fixed' ? 'fixed' : 'percent';
+        const discountValue = parseFloat(req.body.discount_value);
+        if (!Number.isFinite(discountValue) || discountValue <= 0) {
+            return res.status(400).json({ error: 'Discount value must be greater than 0' });
+        }
+        if (discountType === 'percent' && discountValue > 100) {
+            return res.status(400).json({ error: 'Percentage discount cannot exceed 100%' });
+        }
+
+        const minOrder = Math.max(0, parseFloat(req.body.min_order) || 0);
+        const maxUsesRaw = req.body.max_uses;
+        const maxUses = (maxUsesRaw !== undefined && maxUsesRaw !== null && String(maxUsesRaw).trim() !== '')
+            ? Math.max(1, parseInt(maxUsesRaw, 10) || 1)
+            : null;
+
+        let expiresAt = null;
+        if (req.body.expires_at && String(req.body.expires_at).trim() !== '') {
+            const d = new Date(req.body.expires_at);
+            if (isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid expiry date' });
+            expiresAt = d.toISOString();
+        }
+
+        const active = req.body.active !== false;
+        const { rows } = await pool.query(
+            `INSERT INTO coupons (code, discount_type, discount_value, min_order, max_uses, active, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING *`,
+            [rawCode, discountType, discountValue, minOrder, maxUses, active, expiresAt]
+        );
+        res.status(201).json(rows[0]);
+    } catch (err) {
+        if (err.code === '23505') return res.status(400).json({ error: 'A coupon with this code already exists' });
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.patch('/coupons/:id', auth, express.json(), async (req, res) => {
+    try {
+        const active = Boolean(req.body.active);
+        const { rows } = await pool.query(
+            `UPDATE coupons SET active = $1 WHERE id = $2 RETURNING *`,
+            [active, req.params.id]
+        );
+        if (!rows.length) return res.status(404).json({ error: 'Coupon not found' });
+        res.json(rows[0]);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.delete('/coupons/:id', auth, async (req, res) => {
+    try {
+        const { rowCount } = await pool.query(`DELETE FROM coupons WHERE id = $1`, [req.params.id]);
+        if (!rowCount) return res.status(404).json({ error: 'Coupon not found' });
+        res.json({ message: 'Deleted' });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // ── POST /api/admin/push/send ─────────────────────────────────────────────────
 router.post('/push/send', auth, express.json(), async (req, res) => {
     try {
