@@ -92,7 +92,10 @@ router.get('/products', async (req, res) => {
             `SELECT p.id, p.name, p.category, p.price, p.description, p.featured, p.is_on_sale, p.sale_price, p.stock, p.stock_status, p.available_sizes, p.weight_prices, p.available_colors, p.created_at,
               CASE WHEN p.images->>0 LIKE 'http%' OR p.images->>0 LIKE '/%' THEN p.images->>0
                    WHEN jsonb_array_length(p.images) > 0 THEN '/api/products/' || p.id || '/thumb'
-                   ELSE '/images/hero/kerala_pickle.png' END AS thumb
+                   ELSE '/images/hero/kerala_pickle.png' END AS thumb,
+              CASE WHEN jsonb_array_length(p.images) > 1 AND (p.images->>1 LIKE 'http%' OR p.images->>1 LIKE '/%') THEN p.images->>1
+                   WHEN jsonb_array_length(p.images) > 1 THEN '/api/products/' || p.id || '/image/1'
+                   ELSE NULL END AS thumb2
        FROM products p
        LEFT JOIN categories c ON TRIM(LOWER(p.category)) = TRIM(LOWER(c.name))
        LEFT JOIN categories parent ON c.parent_id = parent.id

@@ -203,6 +203,8 @@ function showToast(message, duration = 3000) {
 // ── PRODUCT CARD RENDERER ─────────────────────────
 function renderProductCard(p) {
   const img = p.thumb || (p.images && p.images[0]) || '/images/hero/kerala_pickle.png';
+  const img2 = p.thumb2 || (p.images && p.images[1]) || null;
+  const hasCarousel = !!(img2 && img2 !== img);
   const priceHtml = p.is_on_sale && p.sale_price
     ? `<div class="product-price">
         <div>
@@ -219,8 +221,15 @@ function renderProductCard(p) {
   return `
     <div class="product-card reveal" onclick="location.href='product.html?id=${p.id}'" style="position:relative;">
       ${discount > 0 ? `<div style="position:absolute;top:12px;left:12px;z-index:3;background:var(--spice);color:#fff;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;">${discount}${_t('badge_off')}</div>` : ''}
-      <div class="product-img-wrap">
-        <img class="product-img" src="${img}" alt="${p.name}" loading="lazy" onerror="this.onerror=null;this.src='/images/hero/kerala_pickle.png';" />
+      <div class="product-img-wrap${hasCarousel ? ' has-carousel' : ''}" data-slide="0"${hasCarousel ? ' onmouseenter="this.dataset.paused=\'1\'" onmouseleave="this.dataset.paused=\'\'"' : ''}>
+        <img class="product-img is-active" src="${img}" alt="${p.name}" loading="lazy" onerror="this.onerror=null;this.src='/images/hero/kerala_pickle.png';" />
+        ${hasCarousel ? `
+        <img class="product-img" src="${img2}" alt="${p.name} served in bowl" loading="lazy" onerror="this.remove();" />
+        <div class="thumb-dots" onclick="event.stopPropagation()">
+          <button type="button" class="thumb-dot is-active" aria-label="Show studio photo" onclick="setCardSlide(this, 0)"></button>
+          <button type="button" class="thumb-dot" aria-label="Show bowl photo" onclick="setCardSlide(this, 1)"></button>
+        </div>
+        ` : ''}
         ${p.stock_status === 'out_of_stock' ? `<span class="product-badge" style="background:var(--spice);color:#fff;border-color:transparent;">${_t('badge_soldout')}</span>` : (p.featured ? `<span class="product-badge">${_t('badge_featured')}</span>` : '')}
         <div class="product-actions">
           ${p.stock_status === 'out_of_stock' ? `
@@ -247,6 +256,37 @@ function renderProductCard(p) {
     </div>
   `;
 }
+
+function setCardSlide(btn, idx) {
+  const wrap = btn.closest('.product-img-wrap');
+  if (!wrap) return;
+  const imgs = wrap.querySelectorAll('.product-img');
+  const dots = wrap.querySelectorAll('.thumb-dot');
+  if (imgs.length < 2) return;
+  wrap.dataset.slide = String(idx);
+  imgs.forEach((el, i) => el.classList.toggle('is-active', i === idx));
+  dots.forEach((el, i) => el.classList.toggle('is-active', i === idx));
+}
+
+(function startCardCarousels() {
+  let tick = 0;
+  setInterval(() => {
+    const wraps = document.querySelectorAll('.product-img-wrap.has-carousel');
+    if (!wraps.length) return;
+    wraps.forEach((wrap, i) => {
+      if (wrap.dataset.paused === '1') return;
+      // Stagger flips into 2 waves so cards transition gracefully instead of all at once
+      if ((i + tick) % 2 !== 0) return;
+      const imgs = wrap.querySelectorAll('.product-img');
+      if (imgs.length < 2) return;
+      const next = (parseInt(wrap.dataset.slide || '0', 10) + 1) % imgs.length;
+      wrap.dataset.slide = String(next);
+      imgs.forEach((el, idx) => el.classList.toggle('is-active', idx === next));
+      wrap.querySelectorAll('.thumb-dot').forEach((el, idx) => el.classList.toggle('is-active', idx === next));
+    });
+    tick++;
+  }, 2800);
+})();
 
 // ── PUSH NOTIFICATIONS ──────────────────────────────
 async function setupPushNotifications() {
