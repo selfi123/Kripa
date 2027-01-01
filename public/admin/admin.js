@@ -103,31 +103,40 @@ async function loadProducts() {
     } catch (e) { showToast('Error loading products.'); }
 }
 
+const STOCK_COLORS = { in_stock: '#5cb85c', low_stock: '#f0ad4e', out_of_stock: '#d9534f' };
+const STOCK_LABELS = { in_stock: 'In Stock', low_stock: 'Low Stock', out_of_stock: 'Out of Stock' };
+
+function stockInfoHtml(p) {
+    const qtyColor = STOCK_COLORS[p.stock_status] || '#fff';
+    const labelColor = STOCK_COLORS[p.stock_status] || 'var(--text-muted)';
+    const qty = (p.stock !== null && p.stock !== undefined) ? p.stock + ' qty' : '\u221e';
+    return `<div style="font-size:12px;color:${qtyColor};">${qty}</div><div style="font-size:10px;color:${labelColor};">${STOCK_LABELS[p.stock_status] || ''}</div>`;
+}
+
+function stockToggleHtml(p) {
+    const inStock = p.stock_status !== 'out_of_stock';
+    return `<button type="button" class="toggle-track stock-toggle${inStock ? ' on' : ''}"
+      role="switch" aria-checked="${inStock}" aria-label="Toggle stock for ${String(p.name).replace(/"/g, '&quot;')}"
+      data-id="${p.id}" data-in-stock="${inStock}"
+      title="${inStock ? 'In Stock — click to mark Out of Stock' : 'Out of Stock — click to mark In Stock'}"
+      onclick="toggleProductStock(this)">
+      <div class="toggle-thumb"></div>
+    </button>`;
+}
+
 function renderProductsTable(products) {
     const tbody = document.getElementById('products-tbody');
     if (!products.length) { tbody.innerHTML = `<tr><td colspan="7" style="padding:50px;text-align:center;color:var(--text-muted)">No products found.</td></tr>`; return; }
-    const stColors = { in_stock: '#5cb85c', low_stock: '#f0ad4e', out_of_stock: '#d9534f' };
-    const stLabels = { in_stock: 'In Stock', low_stock: 'Low Stock', out_of_stock: 'Out of Stock' };
-    tbody.innerHTML = products.map(p => {
-      const isOOS = p.stock_status === 'out_of_stock';
-      return `
-    <tr>
+    tbody.innerHTML = products.map(p => `
+    <tr data-product-id="${p.id}">
       <td><img class="td-img" src="" data-pid="${p.id}" alt="${p.name}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;background:#222;" /></td>
       <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</td>
       <td><span style="font-size:12px;color:var(--gold);">${p.category}</span></td>
       <td style="font-weight:500;color:var(--gold);">₹${parseFloat(p.price).toLocaleString('en-IN')}</td>
       <td>
         <div class="stock-cell">
-          <div>
-            <div style="font-size:12px;color:${stColors[p.stock_status] || '#fff'};">${(p.stock !== null && p.stock !== undefined) ? p.stock + ' qty' : '\u221e'}</div>
-            <div style="font-size:10px;color:${stColors[p.stock_status] || 'var(--text-muted)'};">${stLabels[p.stock_status] || ''}</div>
-          </div>
-          <button type="button" class="toggle-track stock-toggle${isOOS ? ' on' : ''}"
-            role="switch" aria-checked="${isOOS}" aria-label="Toggle out of stock for ${String(p.name).replace(/"/g, '&quot;')}"
-            title="${isOOS ? 'Mark In Stock' : 'Mark Out of Stock'}"
-            onclick="toggleProductOutOfStock('${p.id}', ${!isOOS})">
-            <div class="toggle-thumb"></div>
-          </button>
+          <div class="stock-info">${stockInfoHtml(p)}</div>
+          ${stockToggleHtml(p)}
         </div>
       </td>
       <td><span class="td-badge ${p.featured ? 'badge-featured' : 'badge-normal'}">${p.featured ? 'Featured' : 'Standard'}</span></td>
@@ -138,7 +147,7 @@ function renderProductsTable(products) {
         </div>
       </td>
     </tr>
-  `; }).join('');
+  `).join('');
     // Lazy-load product thumbnails
     document.querySelectorAll('[data-pid]').forEach(async img => {
         const res = await apiFetch(`/api/admin/products/${img.dataset.pid}/images`).catch(() => null);
@@ -148,9 +157,61 @@ function renderProductsTable(products) {
     });
 }
 
+function findProductRow(id) {
+    return [...document.querySelectorAll('#products-tbody tr')].find(r => r.dataset.productId === String(id));
+}
+
+function updateProductRowUI(id) {
+    const p = allProducts.find(x => String(x.id) === String(id));
+    const row = findProductRow(id);
+    if (!p || !row) return;
+    const info = row.querySelector('.stock-info');
+    if (info) info.innerHTML = stockInfoHtml(p);
+    const inStock = p.stock_status !== 'out_of_stock';
+    const btn = row.querySelector('.stock-toggle');
+    if (btn) {
+        btn.classList.toggle('on', inStock);
+        btn.setAttribute('aria-checked', String(inStock));
+        btn.dataset.inStock = String(inStock);
+        btn.title = inStock ? 'In Stock — click to mark Out of Stock' : 'Out of Stock — click to mark In Stock';
+        btn.disabled = false;
+    }
+}
+
+function toggleProductStock(btn) {
+    if (!btn) return;
+    return toggleProductOutOfStock(btn.dataset.id, btn.dataset.inStock === 'true');
+}
+
 async function toggleProductOutOfStock(id, makeOutOfStock) {
     if (_stockToggleBusy.has(id)) return;
+    const idx = allProducts.findIndex(p => String(p.id) === String(id));
+    if (idx < 0) return;
     _stockToggleBusy.add(id);
+
+    const previous = allProducts[idx];
+    const optimistic = {
+        ...previous,
+        stock: makeOutOfStock ? 0 : null,
+        stock_status: makeOutOfStock ? 'out_of_stock' : 'in_stock'
+    };
+    if (previous.weight_prices && typeof previous.weight_prices === 'object' && !Array.isArray(previous.weight_prices)) {
+        const nextWp = {};
+        for (const key of Object.keys(previous.weight_prices)) {
+            const v = previous.weight_prices[key];
+            nextWp[key] = (v && typeof v === 'object' && !Array.isArray(v))
+                ? { ...v, stock: makeOutOfStock ? 0 : null }
+                : v;
+        }
+        optimistic.weight_prices = nextWp;
+    }
+
+    // Update only this row in place (no full table/page re-render)
+    allProducts[idx] = optimistic;
+    updateProductRowUI(id);
+    const pendingBtn = findProductRow(id)?.querySelector('.stock-toggle');
+    if (pendingBtn) pendingBtn.disabled = true;
+
     try {
         const res = await apiFetch(`/api/admin/products/${id}/stock`, {
             method: 'PATCH',
@@ -158,15 +219,18 @@ async function toggleProductOutOfStock(id, makeOutOfStock) {
         });
         if (!res || !res.ok) {
             const data = await res?.json().catch(() => ({}));
+            allProducts[idx] = previous;
+            updateProductRowUI(id);
             showToast('❌ ' + (data?.error || 'Failed to update stock'));
             return;
         }
         const updated = await res.json();
-        const idx = allProducts.findIndex(p => String(p.id) === String(id));
-        if (idx >= 0 && updated) allProducts[idx] = { ...allProducts[idx], ...updated };
-        renderProductsTable(allProducts);
+        allProducts[idx] = { ...optimistic, ...updated };
+        updateProductRowUI(id);
         showToast(updated?.stock_status === 'out_of_stock' ? '🚫 Marked Out of Stock' : '✅ Marked In Stock');
     } catch (e) {
+        allProducts[idx] = previous;
+        updateProductRowUI(id);
         showToast('❌ Error updating stock: ' + e.message);
     } finally {
         _stockToggleBusy.delete(id);
@@ -247,10 +311,14 @@ function updateOutOfStockUI() {
     const track = document.getElementById('out-of-stock-toggle');
     const label = document.getElementById('out-of-stock-label');
     const hidden = document.getElementById('p-out-of-stock');
-    if (track) track.classList.toggle('on', isOutOfStock);
+    const inStock = !isOutOfStock;
+    if (track) {
+        track.classList.toggle('on', inStock);
+        track.setAttribute('aria-checked', String(inStock));
+    }
     if (label) {
         label.textContent = isOutOfStock ? 'Out of Stock' : 'In Stock';
-        label.style.color = isOutOfStock ? '#d9534f' : 'var(--text)';
+        label.style.color = isOutOfStock ? '#d9534f' : '#2e7d52';
     }
     if (hidden) hidden.value = isOutOfStock ? 'true' : 'false';
 }

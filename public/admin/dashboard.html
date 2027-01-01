@@ -404,15 +404,20 @@
         }
 
         .toggle-track.stock-toggle.on {
-            background: #d9534f;
+            background: #5cb85c;
         }
 
         .toggle-track.stock-toggle.on .toggle-thumb {
             left: 21px;
         }
 
+        .toggle-track.stock-toggle:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
         #out-of-stock-toggle.on {
-            background: #d9534f;
+            background: #2e7d52;
         }
 
         .icon-btn {
@@ -1064,12 +1069,12 @@
                 </div>
 
                 <div class="featured-row" style="margin-bottom: 24px;">
-                    <div class="toggle-track" id="out-of-stock-toggle" onclick="toggleOutOfStock()">
+                    <div class="toggle-track" id="out-of-stock-toggle" role="switch" aria-label="In Stock" aria-checked="true" onclick="toggleOutOfStock()">
                         <div class="toggle-thumb"></div>
                     </div>
                     <div>
                         <span class="toggle-label" id="out-of-stock-label" style="display:block;margin-bottom:2px;color:var(--text);font-weight:500;">In Stock</span>
-                        <span style="font-size:10px;color:var(--text-muted);">Turn on to mark all weights as Out of Stock (stock qty set to 0).</span>
+                        <span style="font-size:10px;color:var(--text-muted);">Keep on for In Stock. Turn off to mark all weights as Out of Stock (stock qty set to 0).</span>
                     </div>
                 </div>
                 
@@ -1160,7 +1165,7 @@
         </div>
     </div>
 
-    <script src="/admin/admin.js?v=4.4"></script>
+    <script src="/admin/admin.js?v=4.5"></script>
     <script>
         checkAuth();
 
