@@ -3,6 +3,7 @@ const router = express.Router();
 const crypto = require('crypto');
 const pool = require('../db/pool');
 const pushRouter = require('./push');
+const { deriveProductStock, withDerivedStock, normalizeWeightPrices } = require('../utils/stock');
 
 const cloudinary = require('cloudinary').v2;
 cloudinary.config({
@@ -237,7 +238,7 @@ router.delete('/categories/:id', auth, async (req, res) => {
 router.get('/products', auth, async (req, res) => {
     try {
         const { rows } = await pool.query(`SELECT id, name, category, price, description, featured, stock, stock_status, is_on_sale, sale_price, available_sizes, weight_prices, available_colors, created_at FROM products ORDER BY created_at DESC`);
-        res.json(rows);
+        res.json(rows.map(withDerivedStock));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -256,14 +257,13 @@ router.post('/products', auth, express.json({ limit: '50mb' }), async (req, res)
     try {
         const { name, category, price, description, featured, images, stock, stock_status, is_on_sale, sale_price, available_sizes, weight_prices, available_colors } = req.body;
         if (!name || !category) return res.status(400).json({ error: 'Name and category are required' });
-        const stockVal = stock !== undefined && stock !== '' ? parseInt(stock) : null;
-        let finalStatus = stock_status || 'in_stock';
-        if (stockVal === 0) finalStatus = 'out_of_stock';
-        else if (stockVal > 0 && finalStatus === 'out_of_stock') finalStatus = 'in_stock';
-
+        const stockVal = (stock !== undefined && stock !== '') ? parseInt(stock, 10) : null;
         const sizesArr = Array.isArray(available_sizes) && available_sizes.length ? available_sizes : null;
-        const weightPricesObj = (weight_prices && Object.keys(weight_prices).length > 0) ? weight_prices : null;
+        const weightPricesObj = normalizeWeightPrices(weight_prices);
         const colorsArr = Array.isArray(available_colors) && available_colors.length ? available_colors : null;
+        const derivedStock = deriveProductStock(weightPricesObj, stockVal, stock_status);
+        const finalStock = derivedStock.stock;
+        const finalStatus = derivedStock.stock_status;
         
         const finalImages = [];
         for (const img of (images || [])) {
@@ -275,14 +275,14 @@ router.post('/products', auth, express.json({ limit: '50mb' }), async (req, res)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
             [name, category, parseFloat(price) || 0, description || '', JSON.stringify(finalImages),
                 featured === true || featured === 'true',
-                stockVal,
+                finalStock,
                 finalStatus,
                 is_on_sale === true || is_on_sale === 'true',
                 sale_price !== undefined && sale_price !== '' ? parseFloat(sale_price) : null,
                 sizesArr, weightPricesObj, colorsArr]
         );
         await pool.query(`INSERT INTO categories (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, [category]);
-        res.json(rows[0]);
+        res.json(withDerivedStock(rows[0]));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -290,14 +290,21 @@ router.post('/products', auth, express.json({ limit: '50mb' }), async (req, res)
 router.put('/products/:id', auth, express.json({ limit: '50mb' }), async (req, res) => {
     try {
         const { name, category, price, description, featured, images, stock, stock_status, is_on_sale, sale_price, available_sizes, weight_prices, available_colors } = req.body;
-        const stockVal = (stock !== undefined && stock !== '') ? parseInt(stock) : null;
+        const existingRes = await pool.query(`SELECT * FROM products WHERE id=$1`, [req.params.id]);
+        if (!existingRes.rows.length) return res.status(404).json({ error: 'Not found' });
+        const existing = existingRes.rows[0];
+
         const salePriceVal = (sale_price !== undefined && sale_price !== '') ? parseFloat(sale_price) : null;
         const sizesArr = Array.isArray(available_sizes) ? available_sizes : null;
-        const weightPricesObj = (weight_prices && Object.keys(weight_prices).length > 0) ? weight_prices : null;
+        const weightPricesObj = weight_prices !== undefined
+            ? normalizeWeightPrices(weight_prices)
+            : normalizeWeightPrices(existing.weight_prices);
         const colorsArr = Array.isArray(available_colors) ? available_colors : null;
-        let finalStatus = stock_status || null;
-        if (stockVal === 0) finalStatus = 'out_of_stock';
-        else if (stockVal > 0 && finalStatus === 'out_of_stock') finalStatus = 'in_stock';
+        const stockVal = stock !== undefined ? ((stock !== '' && stock !== null) ? parseInt(stock, 10) : null) : existing.stock;
+        const statusInput = stock_status !== undefined ? stock_status : existing.stock_status;
+        const derivedStock = deriveProductStock(weightPricesObj, stockVal, statusInput);
+        const finalStock = derivedStock.stock;
+        const finalStatus = derivedStock.stock_status;
 
         let finalImages = null;
         if (images) {
@@ -316,7 +323,7 @@ router.put('/products/:id', auth, express.json({ limit: '50mb' }), async (req, r
         images      = COALESCE($5::jsonb, images),
         featured    = COALESCE($6, featured),
         stock       = $7,
-        stock_status = COALESCE($8, stock_status),
+        stock_status = $8,
         is_on_sale  = $9,
         sale_price  = COALESCE($10, sale_price),
         available_sizes = $11,
@@ -327,14 +334,14 @@ router.put('/products/:id', auth, express.json({ limit: '50mb' }), async (req, r
             [name || null, category || null, price ? parseFloat(price) : null, description || null,
             finalImages ? JSON.stringify(finalImages) : null,
             featured !== undefined ? (featured === true || featured === 'true') : null,
-                stockVal, finalStatus,
+                finalStock, finalStatus,
             is_on_sale !== undefined ? (is_on_sale === true || is_on_sale === 'true') : null,
                 salePriceVal,
                 sizesArr, colorsArr, weightPricesObj,
             req.params.id]
         );
         if (!rows.length) return res.status(404).json({ error: 'Not found' });
-        res.json(rows[0]);
+        res.json(withDerivedStock(rows[0]));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -342,14 +349,25 @@ router.put('/products/:id', auth, express.json({ limit: '50mb' }), async (req, r
 router.patch('/products/:id/stock', auth, express.json(), async (req, res) => {
     try {
         const { stock, stock_status } = req.body;
-        const stockVal = (stock !== undefined && stock !== '') ? parseInt(stock) : null;
+        const existingRes = await pool.query(`SELECT * FROM products WHERE id=$1`, [req.params.id]);
+        if (!existingRes.rows.length) return res.status(404).json({ error: 'Not found' });
+        const existing = existingRes.rows[0];
+        const stockVal = (stock !== undefined && stock !== '') ? parseInt(stock, 10) : null;
+        let weightPrices = existing.weight_prices;
+        // Keep variant stocks consistent when a product-level stock is set directly.
+        if (weightPrices && typeof weightPrices === 'object' && !Array.isArray(weightPrices)) {
+            const keys = Object.keys(weightPrices).filter(k => weightPrices[k] && typeof weightPrices[k] === 'object');
+            if (keys.length === 1 && stockVal !== null) {
+                weightPrices = { ...weightPrices, [keys[0]]: { ...weightPrices[keys[0]], stock: Math.max(0, stockVal) } };
+            }
+        }
         const allowed = ['in_stock', 'low_stock', 'out_of_stock'];
-        const status = allowed.includes(stock_status) ? stock_status : 'in_stock';
+        const statusInput = allowed.includes(stock_status) ? stock_status : existing.stock_status;
+        const derived = deriveProductStock(weightPrices, stockVal, statusInput);
         const { rows } = await pool.query(
-            `UPDATE products SET stock=$1, stock_status=$2, updated_at=NOW() WHERE id=$3 RETURNING id, name, stock, stock_status`,
-            [stockVal, status, req.params.id]
+            `UPDATE products SET stock=$1, stock_status=$2, weight_prices=$3, updated_at=NOW() WHERE id=$4 RETURNING id, name, stock, stock_status`,
+            [derived.stock, derived.stock_status, weightPrices, req.params.id]
         );
-        if (!rows.length) return res.status(404).json({ error: 'Not found' });
         res.json(rows[0]);
     } catch (err) { res.status(500).json({ error: err.message }); }
 });

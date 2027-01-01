@@ -104,14 +104,14 @@ function renderProductsTable(products) {
     const tbody = document.getElementById('products-tbody');
     if (!products.length) { tbody.innerHTML = `<tr><td colspan="7" style="padding:50px;text-align:center;color:var(--text-muted)">No products found.</td></tr>`; return; }
     const stColors = { in_stock: '#5cb85c', low_stock: '#f0ad4e', out_of_stock: '#d9534f' };
-    const stLabels = { in_stock: 'In Stock', low_stock: 'Low Stock', out_of_stock: 'Sold Out' };
+    const stLabels = { in_stock: 'In Stock', low_stock: 'Low Stock', out_of_stock: 'Out of Stock' };
     tbody.innerHTML = products.map(p => `
     <tr>
       <td><img class="td-img" src="" data-pid="${p.id}" alt="${p.name}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;background:#222;" /></td>
       <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</td>
       <td><span style="font-size:12px;color:var(--gold);">${p.category}</span></td>
       <td style="font-weight:500;color:var(--gold);">₹${parseFloat(p.price).toLocaleString('en-IN')}</td>
-      <td><div style="font-size:12px;color:${stColors[p.stock_status] || '#fff'};">${p.stock !== null ? p.stock + ' qty' : '\u221e'}</div><div style="font-size:10px;color:var(--text-muted);">${stLabels[p.stock_status] || ''}</div></td>
+      <td><div style="font-size:12px;color:${stColors[p.stock_status] || '#fff'};">${(p.stock !== null && p.stock !== undefined) ? p.stock + ' qty' : '\u221e'}</div><div style="font-size:10px;color:${stColors[p.stock_status] || 'var(--text-muted)'};">${stLabels[p.stock_status] || ''}</div></td>
       <td><span class="td-badge ${p.featured ? 'badge-featured' : 'badge-normal'}">${p.featured ? 'Featured' : 'Standard'}</span></td>
       <td>
         <div class="td-actions">
@@ -366,11 +366,26 @@ async function submitProduct() {
     if (!name || !category) { showToast('Fill in all required fields.'); return; }
     if (weights.length === 0) { showToast('Please add at least one weight and price.'); return; }
 
+    // Derive product-level stock from the variant stock values so the admin
+    // table and storefront always reflect "Out of Stock" when all variants hit 0.
+    let allTracked = true;
+    let totalStock = 0;
+    weights.forEach(w => {
+        const s = currentWeightPrices[w].stock;
+        if (s === null || s === undefined || s === '' || isNaN(parseInt(s, 10))) allTracked = false;
+        else totalStock += Math.max(0, parseInt(s, 10));
+    });
+    const stock = allTracked ? totalStock : null;
+    const stock_status = allTracked
+        ? (totalStock === 0 ? 'out_of_stock' : (totalStock <= 5 ? 'low_stock' : 'in_stock'))
+        : 'in_stock';
+
     const btn = document.getElementById('submit-btn');
     btn.disabled = true; btn.textContent = 'Saving…';
     try {
         const body = {
             name, category, price: basePrice, description, featured, images: productImages,
+            stock, stock_status,
             is_on_sale: false,
             sale_price: null,
             available_sizes: weights,

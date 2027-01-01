@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
+const { withDerivedStock } = require('../utils/stock');
 
 // ── Helper: parse base64 buffer from DB value ─────────────────────────────────
 function sendBase64Image(res, data) {
@@ -103,7 +104,7 @@ router.get('/products', async (req, res) => {
        ORDER BY p.featured DESC, p.created_at DESC`,
             cat ? [cat] : []
         );
-        res.json(rows);
+        res.json(rows.map(withDerivedStock));
     } catch (err) {
         console.error('/api/products error:', err.message);
         res.status(500).json({ error: 'Database error', detail: err.message });
@@ -137,7 +138,7 @@ router.get('/products/:id', async (req, res) => {
             return `/api/products/${p.id}/image/${i}`;
         });
         if (!imageUrls.length) imageUrls.push('/images/hero/kerala_pickle.png');
-        res.json({ ...p, imageUrls, images: undefined });
+        res.json({ ...withDerivedStock(p), imageUrls, images: undefined });
     } catch (err) { res.status(500).json({ error: 'Database error' }); }
 });
 
@@ -160,13 +161,13 @@ router.get('/products/:id/image/:idx', async (req, res) => {
 router.get('/featured', async (req, res) => {
     try {
         const { rows } = await pool.query(
-            `SELECT id, name, category, price, description, featured, stock_status, created_at,
+            `SELECT id, name, category, price, description, featured, stock, stock_status, weight_prices, created_at,
               CASE WHEN images->>0 LIKE 'http%' OR images->>0 LIKE '/%' THEN images->>0
                    WHEN jsonb_array_length(images) > 0 THEN '/api/products/' || id || '/thumb'
                    ELSE '/images/hero/kerala_pickle.png' END AS thumb
        FROM products WHERE featured=true ORDER BY created_at DESC`
         );
-        res.json(rows);
+        res.json(rows.map(withDerivedStock));
     } catch (err) { res.status(500).json({ error: 'Database error' }); }
 });
 
@@ -174,13 +175,13 @@ router.get('/featured', async (req, res) => {
 router.get('/sale', async (req, res) => {
     try {
         const { rows } = await pool.query(
-            `SELECT id, name, category, price, sale_price, is_on_sale, description, stock_status, created_at,
+            `SELECT id, name, category, price, sale_price, is_on_sale, description, stock, stock_status, weight_prices, available_sizes, created_at,
               CASE WHEN images->>0 LIKE 'http%' OR images->>0 LIKE '/%' THEN images->>0
                    WHEN jsonb_array_length(images) > 0 THEN '/api/products/' || id || '/thumb'
                    ELSE '/images/hero/kerala_pickle.png' END AS thumb
        FROM products WHERE is_on_sale=true ORDER BY created_at DESC`
         );
-        res.json(rows);
+        res.json(rows.map(withDerivedStock));
     } catch (err) { res.status(500).json({ error: 'Database error' }); }
 });
 

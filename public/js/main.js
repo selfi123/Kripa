@@ -15,12 +15,63 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function isProductOutOfStock(p) {
+  if (!p) return false;
+  if (p.stock_status === 'out_of_stock') return true;
+  if (p.stock === 0 || p.stock === '0') return true;
+  const wp = p.weight_prices;
+  if (wp && typeof wp === 'object' && !Array.isArray(wp)) {
+    let tracked = 0;
+    let unlimited = false;
+    let total = 0;
+    for (const key of Object.keys(wp)) {
+      const v = wp[key];
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      if (v.stock === null || v.stock === undefined || v.stock === '') { unlimited = true; continue; }
+      const n = parseInt(v.stock, 10);
+      if (Number.isNaN(n)) { unlimited = true; continue; }
+      tracked++;
+      total += Math.max(0, n);
+    }
+    if (tracked > 0 && !unlimited && total <= 0) return true;
+  }
+  return false;
+}
+window.isProductOutOfStock = isProductOutOfStock;
+
+// ── FIXED HEADER (navbar always visible while scrolling) ────
+function setupFixedHeader() {
+  const nav = document.getElementById('navbar');
+  if (!nav || nav.closest('.site-header')) return;
+  const header = document.createElement('header');
+  header.className = 'site-header';
+  header.id = 'site-header';
+  const parent = nav.parentNode;
+  const prev = nav.previousElementSibling;
+  const ribbon = prev && prev.classList && prev.classList.contains('top-ribbon') ? prev : null;
+  parent.insertBefore(header, nav);
+  if (ribbon) header.appendChild(ribbon);
+  header.appendChild(nav);
+  document.body.classList.add('has-fixed-nav');
+
+  const updateHeight = () => {
+    const h = Math.ceil(header.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty('--site-header-height', h + 'px');
+  };
+  updateHeight();
+  if (window.ResizeObserver) new ResizeObserver(updateHeight).observe(header);
+  window.addEventListener('resize', updateHeight);
+  window.addEventListener('load', updateHeight);
+}
+setupFixedHeader();
+
 // ── CART STATE ────────────────────────────────────
 let cart = JSON.parse(localStorage.getItem('kripa_cart') || '[]');
 
 function saveCart() {
   localStorage.setItem('kripa_cart', JSON.stringify(cart));
   updateCartUI();
+  window.dispatchEvent(new CustomEvent('kripa:cartchange', { detail: { count: cart.reduce((s, i) => s + (i.qty || 1), 0) } }));
 }
 
 async function syncCartPrices() {
@@ -82,6 +133,50 @@ function removeFromCart(id, selectedSize) {
   saveCart();
 }
 
+let _lastFloatingCount = null;
+
+function ensureFloatingCart() {
+  if (document.getElementById('floating-cart-btn')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'floating-cart-btn';
+  btn.className = 'floating-cart-btn';
+  btn.setAttribute('aria-label', 'Cart');
+  btn.innerHTML = `
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/>
+    </svg>
+    <span class="floating-cart-count" id="floating-cart-count">0</span>`;
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (document.getElementById('cart-drawer')) openCart();
+    else window.location.href = '/checkout';
+  });
+  document.body.appendChild(btn);
+}
+
+function ensureCartDrawer() {
+  if (document.getElementById('cart-drawer')) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'cart-overlay';
+  overlay.id = 'cart-overlay';
+  const drawer = document.createElement('div');
+  drawer.className = 'cart-drawer';
+  drawer.id = 'cart-drawer';
+  drawer.innerHTML = `
+    <div class="cart-header">
+      <h3 data-i18n="cart_title">${_t('cart_title')}</h3>
+      <button class="cart-close" id="cart-close" aria-label="Close cart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="cart-items" id="cart-items-list"></div>
+    <div class="cart-footer" id="cart-footer" style="display:none;">
+      <div class="cart-total">Total <span id="cart-total">₹0</span></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  document.body.appendChild(drawer);
+}
+
 function updateCartUI() {
   const count = cart.reduce((s, i) => s + (i.qty || 1), 0);
   const countEl = document.getElementById('cart-count');
@@ -89,6 +184,22 @@ function updateCartUI() {
     countEl.textContent = count;
     countEl.classList.toggle('has-items', count > 0);
   }
+  ensureFloatingCart();
+  const fab = document.getElementById('floating-cart-btn');
+  const fabCount = document.getElementById('floating-cart-count');
+  if (fab) {
+    fab.classList.toggle('visible', count > 0);
+    fab.setAttribute('aria-label', count > 0 ? `${_t('cart_title')} (${count})` : _t('cart_title'));
+    fab.title = _t('cart_title');
+    if (fabCount) fabCount.textContent = count > 99 ? '99+' : count;
+    if (count > 0 && _lastFloatingCount !== null && count !== _lastFloatingCount) {
+      fab.classList.remove('bump');
+      void fab.offsetWidth;
+      fab.classList.add('bump');
+    }
+  }
+  document.body.classList.toggle('has-cart-items', count > 0);
+  _lastFloatingCount = count;
   renderCartItems();
 }
 
@@ -217,10 +328,11 @@ function renderProductCard(p) {
 
   const discount = p.is_on_sale && p.sale_price ? Math.round((1 - p.sale_price / p.price) * 100) : 0;
   const hasOptions = (Array.isArray(p.available_sizes) && p.available_sizes.length > 0) || (p.weight_prices && Object.keys(p.weight_prices).length > 0);
+  const outOfStock = isProductOutOfStock(p);
 
   return `
-    <div class="product-card reveal" onclick="location.href='product.html?id=${p.id}'" style="position:relative;">
-      ${discount > 0 ? `<div style="position:absolute;top:12px;left:12px;z-index:3;background:var(--spice);color:#fff;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;">${discount}${_t('badge_off')}</div>` : ''}
+    <div class="product-card reveal${outOfStock ? ' is-out-of-stock' : ''}" onclick="location.href='product.html?id=${p.id}'" style="position:relative;">
+      ${discount > 0 && !outOfStock ? `<div style="position:absolute;top:12px;left:12px;z-index:3;background:var(--spice);color:#fff;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;">${discount}${_t('badge_off')}</div>` : ''}
       <div class="product-img-wrap${hasCarousel ? ' has-carousel' : ''}" data-slide="0"${hasCarousel ? ' onmouseenter="this.dataset.paused=\'1\'" onmouseleave="this.dataset.paused=\'\'"' : ''}>
         <img class="product-img is-active" src="${img}" alt="${p.name}" loading="lazy" onerror="this.onerror=null;this.src='/images/hero/kerala_pickle.png';" />
         ${hasCarousel ? `
@@ -230,11 +342,11 @@ function renderProductCard(p) {
           <button type="button" class="thumb-dot" aria-label="Show bowl photo" onclick="setCardSlide(this, 1)"></button>
         </div>
         ` : ''}
-        ${p.stock_status === 'out_of_stock' ? `<span class="product-badge" style="background:var(--spice);color:#fff;border-color:transparent;">${_t('badge_soldout')}</span>` : (p.featured ? `<span class="product-badge">${_t('badge_featured')}</span>` : '')}
+        ${outOfStock ? `<span class="product-badge product-badge-out">${_t('badge_no_stock')}</span>` : (p.featured ? `<span class="product-badge">${_t('badge_featured')}</span>` : '')}
         <div class="product-actions">
-          ${p.stock_status === 'out_of_stock' ? `
-          <button class="btn-cart" style="background:var(--spice-soft);color:var(--spice);cursor:not-allowed;" onclick="event.stopPropagation()">
-            ${_t('badge_soldout')}
+          ${outOfStock ? `
+          <button class="btn-cart" style="background:var(--spice-soft);color:var(--spice);cursor:not-allowed;" disabled aria-disabled="true" onclick="event.stopPropagation()">
+            ${_t('badge_no_stock')}
           </button>
           ` : hasOptions ? `
           <button class="btn-cart" onclick="event.stopPropagation(); location.href='product.html?id=${p.id}'">
@@ -503,6 +615,7 @@ window.closeMobileMenu = function () {
 
 // ── INIT & LANGUAGE REFRESH ───────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+  ensureCartDrawer();
   setupNav();
   setupMobileMenu();
   updateCartUI();
@@ -510,7 +623,15 @@ document.addEventListener('DOMContentLoaded', () => {
   setupPushNotifications();
 });
 
+window.addEventListener('storage', (e) => {
+  if (e.key === 'kripa_cart') {
+    try { cart = JSON.parse(e.newValue || '[]'); } catch { cart = []; }
+    updateCartUI();
+  }
+});
+
 window.addEventListener('kripa:langchange', () => {
   renderCartItems();
   renderUserSlot();
+  updateCartUI();
 });

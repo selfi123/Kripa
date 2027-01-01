@@ -131,6 +131,7 @@
       // Product Card & Cart
       badge_featured: 'പ്രത്യേകം',
       badge_soldout: 'സ്റ്റോക്ക് തീർന്നു',
+      badge_no_stock: 'സ്റ്റോക്കില്ല',
       badge_off: '% കിഴിവ്',
       btn_select_weight: 'അളവ് തിരഞ്ഞെടുക്കുക',
       btn_add_cart: 'കൂടയിൽ ചേർക്കുക',
@@ -413,6 +414,7 @@
 
       badge_featured: 'Featured',
       badge_soldout: 'Sold Out',
+      badge_no_stock: 'No Stock',
       badge_off: '% OFF',
       btn_select_weight: 'Select Weight',
       btn_add_cart: 'Add to Cart',
@@ -689,6 +691,7 @@
 
       badge_featured: 'Special',
       badge_soldout: 'Stock Theernnu',
+      badge_no_stock: 'Stock Illa',
       badge_off: '% OFF',
       btn_select_weight: 'Weight Select Cheyyuka',
       btn_add_cart: 'Basket-il Cherkkuka',

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const Razorpay = require('razorpay');
 const pool = require('../db/pool');
 const adminRouter = require('./admin');
+const { deriveProductStock } = require('../utils/stock');
 
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase());
 
@@ -215,21 +216,37 @@ router.post('/verify', express.json(), async (req, res) => {
             ).catch(e => console.warn('Coupon usage increment error:', e.message));
         }
 
-        // Deduct variant stock
+        // Deduct variant / product stock and keep derived stock_status in sync
         if (rows[0] && rows[0].items) {
             try {
                 const items = typeof rows[0].items === 'string' ? JSON.parse(rows[0].items) : rows[0].items;
                 for (const item of items) {
-                    if (!item.id || !item.selectedSize) continue;
-                    const { rows: prodRows } = await pool.query(`SELECT weight_prices FROM products WHERE id = $1`, [item.id]);
-                    if (prodRows.length && prodRows[0].weight_prices) {
-                        let wp = prodRows[0].weight_prices;
-                        if (wp[item.selectedSize] && typeof wp[item.selectedSize] === 'object') {
-                            if (wp[item.selectedSize].stock !== null && wp[item.selectedSize].stock !== undefined) {
-                                wp[item.selectedSize].stock = Math.max(0, parseInt(wp[item.selectedSize].stock) - (parseInt(item.qty) || 1));
-                                await pool.query(`UPDATE products SET weight_prices = $1 WHERE id = $2`, [wp, item.id]);
-                            }
+                    if (!item.id) continue;
+                    const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+                    const { rows: prodRows } = await pool.query(`SELECT weight_prices, stock, stock_status FROM products WHERE id = $1`, [item.id]);
+                    if (!prodRows.length) continue;
+                    const prod = prodRows[0];
+                    let wp = prod.weight_prices;
+                    let stockChanged = false;
+                    let stockVal = prod.stock;
+
+                    if (item.selectedSize && wp && wp[item.selectedSize] && typeof wp[item.selectedSize] === 'object') {
+                        const variant = wp[item.selectedSize];
+                        if (variant.stock !== null && variant.stock !== undefined && variant.stock !== '') {
+                            wp = { ...wp, [item.selectedSize]: { ...variant, stock: Math.max(0, parseInt(variant.stock, 10) - qty) } };
+                            stockChanged = true;
                         }
+                    } else if (!item.selectedSize && (stockVal !== null && stockVal !== undefined && stockVal !== '')) {
+                        stockVal = Math.max(0, parseInt(stockVal, 10) - qty);
+                        stockChanged = true;
+                    }
+
+                    if (stockChanged) {
+                        const derived = deriveProductStock(wp, stockVal, prod.stock_status);
+                        await pool.query(
+                            `UPDATE products SET weight_prices = $1, stock = $2, stock_status = $3, updated_at = NOW() WHERE id = $4`,
+                            [wp, derived.stock, derived.stock_status, item.id]
+                        );
                     }
                 }
             } catch(stockErr) {
