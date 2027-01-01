@@ -8,6 +8,9 @@ let allCategories = [];
 let deleteTarget = null;
 let editMode = false;
 let isFeatured = false;
+let isOutOfStock = false;
+let _stockBeforeOOS = null;
+const _stockToggleBusy = new Set();
 let currentTab = 'products';
 
 // ── AUTH ─────────────────────────────────────
@@ -105,13 +108,28 @@ function renderProductsTable(products) {
     if (!products.length) { tbody.innerHTML = `<tr><td colspan="7" style="padding:50px;text-align:center;color:var(--text-muted)">No products found.</td></tr>`; return; }
     const stColors = { in_stock: '#5cb85c', low_stock: '#f0ad4e', out_of_stock: '#d9534f' };
     const stLabels = { in_stock: 'In Stock', low_stock: 'Low Stock', out_of_stock: 'Out of Stock' };
-    tbody.innerHTML = products.map(p => `
+    tbody.innerHTML = products.map(p => {
+      const isOOS = p.stock_status === 'out_of_stock';
+      return `
     <tr>
       <td><img class="td-img" src="" data-pid="${p.id}" alt="${p.name}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;background:#222;" /></td>
       <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</td>
       <td><span style="font-size:12px;color:var(--gold);">${p.category}</span></td>
       <td style="font-weight:500;color:var(--gold);">₹${parseFloat(p.price).toLocaleString('en-IN')}</td>
-      <td><div style="font-size:12px;color:${stColors[p.stock_status] || '#fff'};">${(p.stock !== null && p.stock !== undefined) ? p.stock + ' qty' : '\u221e'}</div><div style="font-size:10px;color:${stColors[p.stock_status] || 'var(--text-muted)'};">${stLabels[p.stock_status] || ''}</div></td>
+      <td>
+        <div class="stock-cell">
+          <div>
+            <div style="font-size:12px;color:${stColors[p.stock_status] || '#fff'};">${(p.stock !== null && p.stock !== undefined) ? p.stock + ' qty' : '\u221e'}</div>
+            <div style="font-size:10px;color:${stColors[p.stock_status] || 'var(--text-muted)'};">${stLabels[p.stock_status] || ''}</div>
+          </div>
+          <button type="button" class="toggle-track stock-toggle${isOOS ? ' on' : ''}"
+            role="switch" aria-checked="${isOOS}" aria-label="Toggle out of stock for ${String(p.name).replace(/"/g, '&quot;')}"
+            title="${isOOS ? 'Mark In Stock' : 'Mark Out of Stock'}"
+            onclick="toggleProductOutOfStock('${p.id}', ${!isOOS})">
+            <div class="toggle-thumb"></div>
+          </button>
+        </div>
+      </td>
       <td><span class="td-badge ${p.featured ? 'badge-featured' : 'badge-normal'}">${p.featured ? 'Featured' : 'Standard'}</span></td>
       <td>
         <div class="td-actions">
@@ -120,7 +138,7 @@ function renderProductsTable(products) {
         </div>
       </td>
     </tr>
-  `).join('');
+  `; }).join('');
     // Lazy-load product thumbnails
     document.querySelectorAll('[data-pid]').forEach(async img => {
         const res = await apiFetch(`/api/admin/products/${img.dataset.pid}/images`).catch(() => null);
@@ -128,6 +146,31 @@ function renderProductsTable(products) {
         const { images } = await res.json().catch(() => ({ images: [] }));
         img.src = (images && images[0]) ? images[0] : '/images/hero/kerala_pickle.png';
     });
+}
+
+async function toggleProductOutOfStock(id, makeOutOfStock) {
+    if (_stockToggleBusy.has(id)) return;
+    _stockToggleBusy.add(id);
+    try {
+        const res = await apiFetch(`/api/admin/products/${id}/stock`, {
+            method: 'PATCH',
+            body: JSON.stringify({ out_of_stock: !!makeOutOfStock })
+        });
+        if (!res || !res.ok) {
+            const data = await res?.json().catch(() => ({}));
+            showToast('❌ ' + (data?.error || 'Failed to update stock'));
+            return;
+        }
+        const updated = await res.json();
+        const idx = allProducts.findIndex(p => String(p.id) === String(id));
+        if (idx >= 0 && updated) allProducts[idx] = { ...allProducts[idx], ...updated };
+        renderProductsTable(allProducts);
+        showToast(updated?.stock_status === 'out_of_stock' ? '🚫 Marked Out of Stock' : '✅ Marked In Stock');
+    } catch (e) {
+        showToast('❌ Error updating stock: ' + e.message);
+    } finally {
+        _stockToggleBusy.delete(id);
+    }
 }
 
 function filterTable(q) {
@@ -148,6 +191,7 @@ function openAddProductModal() {
     populateCategorySelect();
     isFeatured = false; updateToggle();
     isPushOn = false; updatePushToggle();
+    isOutOfStock = false; _stockBeforeOOS = null; updateOutOfStockUI();
     currentWeightPrices = {};
     renderVariants();
     document.getElementById('product-modal').classList.add('open');
@@ -171,7 +215,10 @@ async function openEditProductModal(id) {
     populateCategorySelect(p.category);
     // Load variants
     currentWeightPrices = (p.weight_prices && typeof p.weight_prices === 'object') ? { ...p.weight_prices } : {};
+    isOutOfStock = p.stock_status === 'out_of_stock';
+    _stockBeforeOOS = null;
     renderVariants();
+    updateOutOfStockUI();
     renderImagePreviews();
     document.getElementById('product-modal').classList.add('open');
 }
@@ -185,7 +232,73 @@ function populateCategorySelect(selected = '') {
 function closeProductModal() {
     document.getElementById('product-modal').classList.remove('open');
     currentWeightPrices = {};
+    isOutOfStock = false;
+    _stockBeforeOOS = null;
+    updateOutOfStockUI();
     renderVariants();
+}
+
+// ── Out of stock toggle (product modal) ──────────────────────────
+function getVariantStockInputs() {
+    return [...document.querySelectorAll('#variants-container .v-stock')];
+}
+
+function updateOutOfStockUI() {
+    const track = document.getElementById('out-of-stock-toggle');
+    const label = document.getElementById('out-of-stock-label');
+    const hidden = document.getElementById('p-out-of-stock');
+    if (track) track.classList.toggle('on', isOutOfStock);
+    if (label) {
+        label.textContent = isOutOfStock ? 'Out of Stock' : 'In Stock';
+        label.style.color = isOutOfStock ? '#d9534f' : 'var(--text)';
+    }
+    if (hidden) hidden.value = isOutOfStock ? 'true' : 'false';
+}
+
+function setOutOfStockState(next) {
+    const inputs = getVariantStockInputs();
+    if (next) {
+        _stockBeforeOOS = inputs.map(inp => {
+            const row = inp.closest('.variant-row');
+            return { id: row ? row.id : '', value: inp.value };
+        });
+        isOutOfStock = true;
+        inputs.forEach(inp => { inp.value = '0'; });
+    } else {
+        isOutOfStock = false;
+        if (_stockBeforeOOS) {
+            const restore = _stockBeforeOOS;
+            inputs.forEach(inp => {
+                const row = inp.closest('.variant-row');
+                const saved = restore.find(s => s.id && s.id === (row ? row.id : ''));
+                if (saved) inp.value = saved.value;
+                else if (inp.value.trim() === '0') inp.value = '';
+            });
+            _stockBeforeOOS = null;
+        } else {
+            inputs.forEach(inp => {
+                if (inp.value.trim() === '0' || inp.value.trim() === '') inp.value = '';
+            });
+        }
+    }
+    updateOutOfStockUI();
+}
+
+function toggleOutOfStock() {
+    setOutOfStockState(!isOutOfStock);
+}
+
+function syncOutOfStockFromInputs() {
+    const inputs = getVariantStockInputs();
+    const allZero = inputs.length > 0 && inputs.every(inp => {
+        const v = inp.value.trim();
+        return v !== '' && !Number.isNaN(parseInt(v, 10)) && parseInt(v, 10) === 0;
+    });
+    if (allZero !== isOutOfStock) {
+        isOutOfStock = allZero;
+        if (!isOutOfStock) _stockBeforeOOS = null;
+        updateOutOfStockUI();
+    }
 }
 
 function toggleFeatured() { isFeatured = !isFeatured; updateToggle(); }
@@ -209,6 +322,7 @@ function updatePushToggle() {
 let currentWeightPrices = {};
 
 function addVariantRow(weight = '', price = '', salePrice = '', stock = '', isOnSale = false, featured = false) {
+    if (isOutOfStock && stock === '') stock = '0';
     const uid = 'var_' + Math.random().toString(36).substr(2, 9);
     
     const container = document.getElementById('variants-container');
@@ -354,6 +468,13 @@ async function submitProduct() {
     // Collect variants from UI
     currentWeightPrices = collectVariants();
     const weights = Object.keys(currentWeightPrices);
+    if (isOutOfStock) {
+        weights.forEach(w => {
+            if (currentWeightPrices[w] && typeof currentWeightPrices[w] === 'object') {
+                currentWeightPrices[w].stock = 0;
+            }
+        });
+    }
     
     // Find min price for the base price field
     let basePrice = 0;
@@ -609,4 +730,14 @@ if (fileDrop) {
     fileDrop.addEventListener('dragover', e => { e.preventDefault(); fileDrop.classList.add('drag-over'); });
     fileDrop.addEventListener('dragleave', () => fileDrop.classList.remove('drag-over'));
     fileDrop.addEventListener('drop', e => { e.preventDefault(); fileDrop.classList.remove('drag-over'); handleImageFiles(e.dataTransfer.files); });
+}
+
+// Keep the Out of Stock toggle in sync when variant quantities are edited manually
+const variantsContainerEl = document.getElementById('variants-container');
+if (variantsContainerEl) {
+    variantsContainerEl.addEventListener('input', e => {
+        if (e.target && e.target.classList && e.target.classList.contains('v-stock')) {
+            syncOutOfStockFromInputs();
+        }
+    });
 }

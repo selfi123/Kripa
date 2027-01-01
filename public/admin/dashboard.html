@@ -381,6 +381,40 @@
             gap: 8px;
         }
 
+        .stock-cell {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .toggle-track.stock-toggle {
+            width: 38px;
+            height: 20px;
+            padding: 0;
+            border: none;
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+
+        .toggle-track.stock-toggle .toggle-thumb {
+            width: 14px;
+            height: 14px;
+            top: 3px;
+            left: 3px;
+        }
+
+        .toggle-track.stock-toggle.on {
+            background: #d9534f;
+        }
+
+        .toggle-track.stock-toggle.on .toggle-thumb {
+            left: 21px;
+        }
+
+        #out-of-stock-toggle.on {
+            background: #d9534f;
+        }
+
         .icon-btn {
             background: var(--dark);
             border: 1px solid var(--border);
@@ -1008,6 +1042,7 @@
             <form id="product-form" onsubmit="return false;">
                 <input type="hidden" id="edit-id" />
                 <input type="hidden" id="p-featured" value="false" />
+                <input type="hidden" id="p-out-of-stock" value="false" />
                 <input type="hidden" id="p-send-push" value="false" />
                 <input type="hidden" id="p-colors" value="[]" />
                 <div class="form-group"><label>Product Name *</label><input type="text" id="p-name"
@@ -1021,11 +1056,21 @@
                         placeholder="Product description…"></textarea></div>
 
                 
-                <div class="featured-row" style="margin-bottom: 24px;">
+                <div class="featured-row" style="margin-bottom: 14px;">
                     <div class="toggle-track" id="featured-toggle" onclick="toggleFeatured()">
                         <div class="toggle-thumb"></div>
                     </div>
                     <span class="toggle-label" id="featured-label">Not featured on homepage</span>
+                </div>
+
+                <div class="featured-row" style="margin-bottom: 24px;">
+                    <div class="toggle-track" id="out-of-stock-toggle" onclick="toggleOutOfStock()">
+                        <div class="toggle-thumb"></div>
+                    </div>
+                    <div>
+                        <span class="toggle-label" id="out-of-stock-label" style="display:block;margin-bottom:2px;color:var(--text);font-weight:500;">In Stock</span>
+                        <span style="font-size:10px;color:var(--text-muted);">Turn on to mark all weights as Out of Stock (stock qty set to 0).</span>
+                    </div>
                 </div>
                 
                 <!-- NEW VARIANTS SECTION -->
@@ -1115,7 +1160,7 @@
         </div>
     </div>
 
-    <script src="/admin/admin.js?v=4.3"></script>
+    <script src="/admin/admin.js?v=4.4"></script>
     <script>
         checkAuth();
 

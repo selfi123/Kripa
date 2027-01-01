@@ -348,27 +348,73 @@ router.put('/products/:id', auth, express.json({ limit: '50mb' }), async (req, r
 // ── PATCH /api/admin/products/:id/stock – quick stock update ──────────────────
 router.patch('/products/:id/stock', auth, express.json(), async (req, res) => {
     try {
-        const { stock, stock_status } = req.body;
+        const { stock, stock_status, out_of_stock } = req.body || {};
         const existingRes = await pool.query(`SELECT * FROM products WHERE id=$1`, [req.params.id]);
         if (!existingRes.rows.length) return res.status(404).json({ error: 'Not found' });
         const existing = existingRes.rows[0];
-        const stockVal = (stock !== undefined && stock !== '') ? parseInt(stock, 10) : null;
+        const allowed = ['in_stock', 'low_stock', 'out_of_stock'];
+        const hasExplicitStock = stock !== undefined && stock !== '' && stock !== null;
+        const explicitStock = hasExplicitStock ? parseInt(stock, 10) : null;
         let weightPrices = existing.weight_prices;
+
+        // Quick "Out of Stock" switch: mark every weight variant as 0.
+        const wantsOutOfStock = typeof out_of_stock === 'boolean'
+            ? out_of_stock
+            : (stock_status === 'out_of_stock' || (hasExplicitStock && explicitStock === 0));
+
+        if (wantsOutOfStock) {
+            if (weightPrices && typeof weightPrices === 'object' && !Array.isArray(weightPrices)) {
+                const next = {};
+                for (const key of Object.keys(weightPrices)) {
+                    const v = weightPrices[key];
+                    next[key] = (v && typeof v === 'object' && !Array.isArray(v)) ? { ...v, stock: 0 } : v;
+                }
+                weightPrices = next;
+            }
+            const { rows } = await pool.query(
+                `UPDATE products SET stock=0, stock_status='out_of_stock', weight_prices=$1, updated_at=NOW()
+                 WHERE id=$2 RETURNING id, name, stock, stock_status, weight_prices`,
+                [weightPrices, req.params.id]
+            );
+            return res.json(withDerivedStock(rows[0]));
+        }
+
+        // Quick switch turned off (or explicit in-stock status with no quantity):
+        // make all variants available/unlimited again.
+        const explicitInStock = (typeof out_of_stock === 'boolean' && !out_of_stock && !hasExplicitStock)
+            || (allowed.includes(stock_status) && stock_status !== 'out_of_stock' && !hasExplicitStock);
+        if (explicitInStock) {
+            if (weightPrices && typeof weightPrices === 'object' && !Array.isArray(weightPrices)) {
+                const next = {};
+                for (const key of Object.keys(weightPrices)) {
+                    const v = weightPrices[key];
+                    next[key] = (v && typeof v === 'object' && !Array.isArray(v)) ? { ...v, stock: null } : v;
+                }
+                weightPrices = next;
+            }
+            const { rows } = await pool.query(
+                `UPDATE products SET stock=NULL, stock_status='in_stock', weight_prices=$1, updated_at=NOW()
+                 WHERE id=$2 RETURNING id, name, stock, stock_status, weight_prices`,
+                [weightPrices, req.params.id]
+            );
+            return res.json(withDerivedStock(rows[0]));
+        }
+
+        // Existing explicit numeric quantity behavior
         // Keep variant stocks consistent when a product-level stock is set directly.
         if (weightPrices && typeof weightPrices === 'object' && !Array.isArray(weightPrices)) {
             const keys = Object.keys(weightPrices).filter(k => weightPrices[k] && typeof weightPrices[k] === 'object');
-            if (keys.length === 1 && stockVal !== null) {
-                weightPrices = { ...weightPrices, [keys[0]]: { ...weightPrices[keys[0]], stock: Math.max(0, stockVal) } };
+            if (keys.length === 1 && explicitStock !== null && !Number.isNaN(explicitStock)) {
+                weightPrices = { ...weightPrices, [keys[0]]: { ...weightPrices[keys[0]], stock: Math.max(0, explicitStock) } };
             }
         }
-        const allowed = ['in_stock', 'low_stock', 'out_of_stock'];
         const statusInput = allowed.includes(stock_status) ? stock_status : existing.stock_status;
-        const derived = deriveProductStock(weightPrices, stockVal, statusInput);
+        const derived = deriveProductStock(weightPrices, (explicitStock !== null && !Number.isNaN(explicitStock)) ? explicitStock : null, statusInput);
         const { rows } = await pool.query(
-            `UPDATE products SET stock=$1, stock_status=$2, weight_prices=$3, updated_at=NOW() WHERE id=$4 RETURNING id, name, stock, stock_status`,
+            `UPDATE products SET stock=$1, stock_status=$2, weight_prices=$3, updated_at=NOW() WHERE id=$4 RETURNING id, name, stock, stock_status, weight_prices`,
             [derived.stock, derived.stock_status, weightPrices, req.params.id]
         );
-        res.json(rows[0]);
+        res.json(withDerivedStock(rows[0]));
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 router.delete('/products/:id', auth, async (req, res) => {
